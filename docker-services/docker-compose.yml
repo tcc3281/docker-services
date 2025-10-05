@@ -150,6 +150,124 @@ services:
     networks:
       - devnet
 
+  # 🟣 RabbitMQ (with Management UI)
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ}
+    ports:
+      - "${RABBITMQ_PORT}:5672"           # AMQP
+      - "${RABBITMQ_MANAGEMENT_PORT}:15672" # Management UI
+    volumes:
+      - ./data/rabbitmq:/var/lib/rabbitmq
+    networks:
+      - devnet
+
+  # 🟣 Kafka (KRaft single node)
+  kafka:
+    image: bitnami/kafka:latest
+    container_name: kafka
+    restart: unless-stopped
+    environment:
+      - KAFKA_CFG_NODE_ID=1
+      - KAFKA_CFG_PROCESS_ROLES=broker,controller
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://localhost:${KAFKA_PORT}
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=1@kafka:9093
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - ALLOW_PLAINTEXT_LISTENER=yes
+    ports:
+      - "${KAFKA_PORT}:9092"
+    volumes:
+      - ./data/kafka:/bitnami/kafka
+    networks:
+      - devnet
+
+  # 🟣 Kafka UI
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    restart: unless-stopped
+    depends_on:
+      - kafka
+    environment:
+      - KAFKA_CLUSTERS_0_NAME=local
+      - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:9092
+    ports:
+      - "${KAFKA_UI_PORT}:8080"
+    networks:
+      - devnet
+
+  # 🟣 etcd
+  etcd:
+    image: quay.io/coreos/etcd:latest
+    container_name: etcd
+    restart: unless-stopped
+    command: [
+      "etcd",
+      "--name","etcd1",
+      "--data-dir","/etcd-data",
+      "--advertise-client-urls","http://etcd:2379",
+      "--listen-client-urls","http://0.0.0.0:2379",
+      "--listen-peer-urls","http://0.0.0.0:2380",
+      "--initial-advertise-peer-urls","http://etcd:2380",
+      "--initial-cluster","etcd1=http://etcd:2380",
+      "--initial-cluster-state","new"
+    ]
+    ports:
+      - "${ETCD_PORT}:2379"
+    volumes:
+      - ./data/etcd:/etcd-data
+    networks:
+      - devnet
+
+  # 🟣 etcdkeeper (GUI for etcd)
+  etcdkeeper:
+    image: evildecay/etcdkeeper:latest
+    container_name: etcdkeeper
+    restart: unless-stopped
+    depends_on:
+      - etcd
+    environment:
+      - ETCD_HOST=etcd
+      - ETCD_PORT=2379
+    ports:
+      - "${ETCD_KEEPER_PORT}:8080"
+    networks:
+      - devnet
+
+  # 🟡 Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml","--storage.tsdb.path=/prometheus"]
+    ports:
+      - "${PROMETHEUS_PORT}:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./data/prometheus:/prometheus
+    networks:
+      - devnet
+
+  # 🟡 Grafana
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
+    ports:
+      - "${GRAFANA_PORT}:3000"
+    volumes:
+      - ./data/grafana:/var/lib/grafana
+    networks:
+      - devnet
 networks:
   devnet:
     driver: bridge
