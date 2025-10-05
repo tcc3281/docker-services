@@ -1,0 +1,151 @@
+version: "3.8"
+
+services:
+  # 🟢 MongoDB
+  mongodb:
+    image: mongo:${MONGO_VERSION}
+    container_name: mongodb
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ}
+      - MONGO_INITDB_ROOT_USERNAME=${MONGO_INITDB_ROOT_USERNAME}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_INITDB_ROOT_PASSWORD}
+    ports:
+      - "${MONGO_PORT}:27017"
+    volumes:
+      - ./data/mongo:/data/db
+    mem_limit: ${MONGO_MEM_LIMIT}
+    networks:
+      - devnet
+
+  # 🟢 Mongo Express (GUI)
+  mongo-express:
+    image: mongo-express:1.0.2-20
+    container_name: mongo-express
+    restart: always
+    depends_on:
+      - mongodb
+    environment:
+      - ME_CONFIG_MONGODB_SERVER=mongodb
+      - ME_CONFIG_MONGODB_PORT=27017
+      - ME_CONFIG_MONGODB_ENABLE_ADMIN=true
+      - ME_CONFIG_MONGODB_ADMINUSERNAME=${MONGO_INITDB_ROOT_USERNAME}
+      - ME_CONFIG_MONGODB_ADMINPASSWORD=${MONGO_INITDB_ROOT_PASSWORD}
+      - ME_CONFIG_MONGODB_AUTH_DATABASE=admin
+      - ME_CONFIG_BASICAUTH_USERNAME=${ME_CONFIG_BASICAUTH_USERNAME}
+      - ME_CONFIG_BASICAUTH_PASSWORD=${ME_CONFIG_BASICAUTH_PASSWORD}
+    ports:
+      - "${MONGO_EXPRESS_PORT}:8081"
+    networks:
+      - devnet
+
+
+  # 🔴 Redis
+  redis:
+    image: redis:${REDIS_VERSION}
+    container_name: redis
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ}
+    ports:
+      - "${REDIS_PORT}:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - ./data/redis:/data
+    mem_limit: ${REDIS_MEM_LIMIT}
+    networks:
+      - devnet
+
+  # 🔴 RedisInsight (GUI)
+  redisinsight:
+    image: redis/redisinsight:latest
+    container_name: redisinsight
+    restart: unless-stopped
+    depends_on:
+      - redis
+    environment:
+      - TZ=${TZ}
+    ports:
+      - "${REDISINSIGHT_PORT}:5540"
+    volumes:
+      - ./data/redis-insight:/data
+    networks:
+      - devnet
+
+  # 🟠 Elasticsearch
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION}
+    container_name: elasticsearch
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ}
+      - discovery.type=single-node
+      - xpack.security.enabled=false                   # ✅ tắt auth (dev)
+      - ES_JAVA_OPTS=-Xms${ELASTIC_HEAP} -Xmx${ELASTIC_HEAP}
+    ports:
+      - "${ELASTIC_PORT}:9200"
+    volumes:
+      - ./data/elastic:/usr/share/elasticsearch/data
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    mem_limit: ${ELASTIC_MEM_LIMIT}
+    networks:
+      - devnet
+
+  # 🟠 Kibana (GUI cho Elasticsearch)
+  kibana:
+    image: docker.elastic.co/kibana/kibana:${KIBANA_VERSION}
+    container_name: kibana
+    restart: unless-stopped
+    depends_on:
+      - elasticsearch
+    environment:
+      - TZ=${TZ}
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200  # ✅ fix lỗi syntax array
+    ports:
+      - "${KIBANA_PORT}:5601"
+    networks:
+      - devnet
+
+  # 🟣 PostgreSQL
+  postgres:
+    image: postgres:${POSTGRES_VERSION}
+    container_name: postgres
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ}
+      - POSTGRES_DB=${POSTGRES_DB}
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    networks:
+      - devnet
+
+  # 🟣 pgAdmin (GUI cho PostgreSQL)
+  pgadmin:
+    image: dpage/pgadmin4:${PGADMIN_VERSION}
+    container_name: pgadmin
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=${PGADMIN_DEFAULT_EMAIL}
+      - PGADMIN_DEFAULT_PASSWORD=${PGADMIN_DEFAULT_PASSWORD}
+    ports:
+      - "${PGADMIN_PORT}:5050"
+    volumes:
+      - ./data/pgadmin:/var/lib/pgadmin
+    networks:
+      - devnet
+
+networks:
+  devnet:
+    driver: bridge

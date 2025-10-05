@@ -1,0 +1,19 @@
+# dotenv
+.env
+.env.*
+!.env.example
+
+# data volumes
+/data/
+
+# editor/OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# logs
+logs/
+*.log
