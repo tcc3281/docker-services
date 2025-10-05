@@ -69,17 +69,30 @@ services:
 
   # 🟠 Elasticsearch
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.14.3
+    build:
+      context: ./elasticsearch
+      args:
+        ELASTIC_VERSION: ${ELASTIC_VERSION}
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION}
     container_name: elasticsearch
     restart: unless-stopped
     environment:
+      - TZ=${TZ}
       - discovery.type=single-node
-      - xpack.security.enabled=false
+      - xpack.security.enabled=false                   # ✅ tắt auth (dev)
       - ES_JAVA_OPTS=-Xms${ELASTIC_HEAP} -Xmx${ELASTIC_HEAP}
     ports:
       - "${ELASTIC_PORT}:9200"
     volumes:
       - ./data/elastic:/usr/share/elasticsearch/data
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    mem_limit: ${ELASTIC_MEM_LIMIT}
     networks:
       - devnet
 
@@ -147,7 +160,7 @@ services:
       - ./data/rabbitmq:/var/lib/rabbitmq
     networks:
       - devnet
-
+      
   # 🟣 Zookeeper
   zookeeper:
     image: confluentinc/cp-zookeeper:7.6.1
@@ -160,6 +173,14 @@ services:
       - "2181:2181"
     networks:
       - devnet
+    healthcheck: # <-- ĐÃ THÊM HEALTHCHECK
+      test: ["CMD", "sh", "-c", "echo stat | nc localhost 2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:  # <-- THÊM VOLUMES ĐỂ LƯU DỮ LIỆU BỀN VỮNG
+      - zookeeper-data:/data
+      - zookeeper-datalog:/datalog  # Riêng cho log để phục hồi nhanh
 
   # 🟣 Kafka
   kafka:
@@ -167,7 +188,8 @@ services:
     container_name: kafka
     restart: unless-stopped
     depends_on:
-      - zookeeper
+      zookeeper:
+        condition: service_healthy # <-- BẮT BUỘC CHỜ ZOOKEEPER SẴN SÀNG
     environment:
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
       KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092
@@ -182,6 +204,11 @@ services:
       - kafka-data:/var/lib/kafka/data
     networks:
       - devnet
+    healthcheck: # <-- THÊM HEALTHCHECK CHO KAFKA (KHUYẾN NGHỊ)
+      test: ["CMD", "sh", "-c", "kafka-topics --bootstrap-server localhost:9092 --list"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   # 🟣 Kafka UI
   kafka-ui:
@@ -189,7 +216,8 @@ services:
     container_name: kafka-ui
     restart: unless-stopped
     depends_on:
-      - kafka
+      kafka:
+        condition: service_healthy # <-- BẮT BUỘC CHỜ KAFKA SẴN SÀNG
     environment:
       - KAFKA_CLUSTERS_0_NAME=local
       - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:9092
@@ -210,12 +238,14 @@ services:
       "--advertise-client-urls","http://etcd:2379",
       "--listen-client-urls","http://0.0.0.0:2379",
       "--listen-peer-urls","http://0.0.0.0:2380",
+      "--listen-metrics-urls","http://0.0.0.0:2381",
       "--initial-advertise-peer-urls","http://etcd:2380",
       "--initial-cluster","etcd1=http://etcd:2380",
       "--initial-cluster-state","new"
     ]
     ports:
       - "${ETCD_PORT}:2379"
+      - "2381:2381"
     volumes:
       - ./data/etcd:/etcd-data
     networks:
@@ -337,3 +367,5 @@ volumes:
   grafana-data:
   pgadmin-data:
   kafka-data:
+  zookeeper-data:
+  zookeeper-datalog:
