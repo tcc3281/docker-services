@@ -3,7 +3,7 @@ version: "3.8"
 services:
   # 🟢 MongoDB
   mongodb:
-    image: mongo:${MONGO_VERSION}
+    image: mongo:7.0.12
     container_name: mongodb
     restart: unless-stopped
     environment:
@@ -14,15 +14,14 @@ services:
       - "${MONGO_PORT}:27017"
     volumes:
       - ./data/mongo:/data/db
-    mem_limit: ${MONGO_MEM_LIMIT}
     networks:
       - devnet
 
-  # 🟢 Mongo Express (GUI)
+  # 🟢 Mongo Express
   mongo-express:
     image: mongo-express:1.0.2-20
     container_name: mongo-express
-    restart: always
+    restart: unless-stopped
     depends_on:
       - mongodb
     environment:
@@ -39,10 +38,9 @@ services:
     networks:
       - devnet
 
-
   # 🔴 Redis
   redis:
-    image: redis:${REDIS_VERSION}
+    image: redis:7.2.5
     container_name: redis
     restart: unless-stopped
     environment:
@@ -52,19 +50,16 @@ services:
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - ./data/redis:/data
-    mem_limit: ${REDIS_MEM_LIMIT}
     networks:
       - devnet
 
-  # 🔴 RedisInsight (GUI)
+  # 🔴 RedisInsight
   redisinsight:
-    image: redis/redisinsight:latest
+    image: redis/redisinsight:2.66
     container_name: redisinsight
     restart: unless-stopped
     depends_on:
       - redis
-    environment:
-      - TZ=${TZ}
     ports:
       - "${REDISINSIGHT_PORT}:5540"
     volumes:
@@ -74,43 +69,29 @@ services:
 
   # 🟠 Elasticsearch
   elasticsearch:
-    build:
-      context: ./elasticsearch
-      args:
-        ELASTIC_VERSION: ${ELASTIC_VERSION}
-    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION}
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.14.3
     container_name: elasticsearch
     restart: unless-stopped
     environment:
-      - TZ=${TZ}
       - discovery.type=single-node
-      - xpack.security.enabled=false                   # ✅ tắt auth (dev)
+      - xpack.security.enabled=false
       - ES_JAVA_OPTS=-Xms${ELASTIC_HEAP} -Xmx${ELASTIC_HEAP}
     ports:
       - "${ELASTIC_PORT}:9200"
     volumes:
       - ./data/elastic:/usr/share/elasticsearch/data
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
-      nofile:
-        soft: 65536
-        hard: 65536
-    mem_limit: ${ELASTIC_MEM_LIMIT}
     networks:
       - devnet
 
-  # 🟠 Kibana (GUI cho Elasticsearch)
+  # 🟠 Kibana
   kibana:
-    image: docker.elastic.co/kibana/kibana:${KIBANA_VERSION}
+    image: docker.elastic.co/kibana/kibana:8.14.3
     container_name: kibana
     restart: unless-stopped
     depends_on:
       - elasticsearch
     environment:
-      - TZ=${TZ}
-      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200  # ✅ fix lỗi syntax array
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
     ports:
       - "${KIBANA_PORT}:5601"
     networks:
@@ -133,9 +114,9 @@ services:
     networks:
       - devnet
 
-  # 🟣 pgAdmin (GUI cho PostgreSQL)
+  # 🟣 pgAdmin
   pgadmin:
-    image: dpage/pgadmin4:${PGADMIN_VERSION}
+    image: dpage/pgadmin4:8.9
     container_name: pgadmin
     restart: unless-stopped
     depends_on:
@@ -146,48 +127,65 @@ services:
     ports:
       - "${PGADMIN_PORT}:80"
     volumes:
-      - ./data/pgadmin:/var/lib/pgadmin
+      - pgadmin-data:/var/lib/pgadmin
     networks:
       - devnet
 
-  # 🟣 RabbitMQ (with Management UI)
+  # 🟣 RabbitMQ
   rabbitmq:
-    image: rabbitmq:3-management
+    image: rabbitmq:3.13.2-management
     container_name: rabbitmq
     restart: unless-stopped
     environment:
       - TZ=${TZ}
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_DEFAULT_USER}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_DEFAULT_PASS}
     ports:
-      - "${RABBITMQ_PORT}:5672"           # AMQP
-      - "${RABBITMQ_MANAGEMENT_PORT}:15672" # Management UI
+      - "${RABBITMQ_PORT}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT}:15672"
     volumes:
       - ./data/rabbitmq:/var/lib/rabbitmq
     networks:
       - devnet
 
-  # 🟣 Kafka (KRaft single node)
-  kafka:
-    image: bitnami/kafka:latest
-    container_name: kafka
+  # 🟣 Zookeeper
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.1
+    container_name: zookeeper
     restart: unless-stopped
     environment:
-      - KAFKA_CFG_NODE_ID=1
-      - KAFKA_CFG_PROCESS_ROLES=broker,controller
-      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
-      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://localhost:${KAFKA_PORT}
-      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=1@kafka:9093
-      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
-      - ALLOW_PLAINTEXT_LISTENER=yes
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    networks:
+      - devnet
+
+  # 🟣 Kafka
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    container_name: kafka
+    restart: unless-stopped
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_BROKER_ID: 1
     ports:
       - "${KAFKA_PORT}:9092"
     volumes:
-      - ./data/kafka:/bitnami/kafka
+      - kafka-data:/var/lib/kafka/data
     networks:
       - devnet
 
   # 🟣 Kafka UI
   kafka-ui:
-    image: provectuslabs/kafka-ui:latest
+    image: provectuslabs/kafka-ui:v0.7.2
     container_name: kafka-ui
     restart: unless-stopped
     depends_on:
@@ -202,7 +200,7 @@ services:
 
   # 🟣 etcd
   etcd:
-    image: quay.io/coreos/etcd:latest
+    image: quay.io/coreos/etcd:v3.5.13
     container_name: etcd
     restart: unless-stopped
     command: [
@@ -223,9 +221,9 @@ services:
     networks:
       - devnet
 
-  # 🟣 etcdkeeper (GUI for etcd)
+  # 🟣 etcdkeeper
   etcdkeeper:
-    image: evildecay/etcdkeeper:latest
+    image: evildecay/etcdkeeper:v0.7.6
     container_name: etcdkeeper
     restart: unless-stopped
     depends_on:
@@ -238,9 +236,70 @@ services:
     networks:
       - devnet
 
+  # 🔵 Prometheus Exporters
+  mongodb-exporter:
+    image: percona/mongodb_exporter:0.40.0
+    container_name: mongodb-exporter
+    restart: unless-stopped
+    environment:
+      - MONGODB_URI=mongodb://${MONGO_INITDB_ROOT_USERNAME}:${MONGO_INITDB_ROOT_PASSWORD}@mongodb:27017/admin
+    networks:
+      - devnet
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.63.0
+    container_name: redis-exporter
+    restart: unless-stopped
+    environment:
+      - REDIS_ADDR=redis://redis:6379
+    networks:
+      - devnet
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: postgres-exporter
+    restart: unless-stopped
+    environment:
+      - DATA_SOURCE_NAME=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+    networks:
+      - devnet
+
+  rabbitmq-exporter:
+    image: kbudde/rabbitmq-exporter:${RABBITMQ_EXPORTER_VERSION}
+    container_name: rabbitmq-exporter
+    restart: unless-stopped
+    environment:
+      - RABBIT_URL=http://rabbitmq:15672
+      - RABBIT_USER=${RABBITMQ_DEFAULT_USER}
+      - RABBIT_PASSWORD=${RABBITMQ_DEFAULT_PASS}
+    networks:
+      - devnet
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.7.0
+    container_name: kafka-exporter
+    restart: unless-stopped
+    depends_on:
+      - kafka
+    command:
+      - --kafka.server=kafka:9092
+    networks:
+      - devnet
+
+  elasticsearch-exporter:
+    image: prometheuscommunity/elasticsearch-exporter:v1.7.0
+    container_name: elasticsearch-exporter
+    restart: unless-stopped
+    depends_on:
+      - elasticsearch
+    command:
+      - --es.uri=http://elasticsearch:9200
+    networks:
+      - devnet
+
   # 🟡 Prometheus
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v2.55.0
     container_name: prometheus
     restart: unless-stopped
     command: ["--config.file=/etc/prometheus/prometheus.yml","--storage.tsdb.path=/prometheus"]
@@ -248,13 +307,13 @@ services:
       - "${PROMETHEUS_PORT}:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./data/prometheus:/prometheus
+      - prometheus-data:/prometheus
     networks:
       - devnet
 
   # 🟡 Grafana
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:11.1.4
     container_name: grafana
     restart: unless-stopped
     depends_on:
@@ -265,9 +324,16 @@ services:
     ports:
       - "${GRAFANA_PORT}:3000"
     volumes:
-      - ./data/grafana:/var/lib/grafana
+      - grafana-data:/var/lib/grafana
     networks:
       - devnet
+
 networks:
   devnet:
     driver: bridge
+
+volumes:
+  prometheus-data:
+  grafana-data:
+  pgadmin-data:
+  kafka-data:
