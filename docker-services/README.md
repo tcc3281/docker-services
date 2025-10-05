@@ -80,6 +80,15 @@ Thêm server trong pgAdmin:
 rm -rf ./data/mongo/* ./data/redis/* ./data/elastic/* ./data/redis-insight/* ./data/postgres/* ./data/pgadmin/*
 ```
 
+### Elasticsearch plugin (analysis-icu)
+- Dockerfile tùy biến tại `elasticsearch/Dockerfile` có cài `analysis-icu`.
+- Build & chạy:
+```bash
+cd /home/tcc3281/service/docker-services
+docker compose build elasticsearch
+docker compose up -d elasticsearch kibana
+```
+
 ### Lưu ý & Troubleshooting
 - Không chạy đồng thời dev và full-stack (trùng port/tên container).
 - Elasticsearch yêu cầu `vm.max_map_count=262144` trên Linux.
